@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block content %}
+<h1>Publicações</h1><p>Perfil: {{ connection.name if connection else 'Não conectado' }}</p>
+{% if request.session.role == 'owner' %}<a href="/auth/linkedin">Conectar LinkedIn</a>{% endif %}
+{% if request.session.role == 'operator' %}<h2>Novo rascunho</h2><form method="post" action="/drafts"><input type="hidden" name="csrf_token" value="{{ csrf }}"><label>Texto<textarea name="text" maxlength="3000" required></textarea></label><button>Criar rascunho</button></form>{% endif %}
+<h2>Rascunhos e histórico</h2><ul>{% for draft in drafts %}<li><a href="/drafts/{{ draft.id }}">Rascunho {{ draft.id }} — {{ draft.status }}</a></li>{% else %}<li>Nenhum rascunho.</li>{% endfor %}</ul>
+{% endblock %}
