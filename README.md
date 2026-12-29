@@ -1,6 +1,6 @@
 # PostBridge
 
-Aplicação privada para criar, aprovar e publicar textos no perfil pessoal conectado do LinkedIn. A interface é em português e funciona em telas pequenas. Somente o owner conecta o LinkedIn e aprova textos; operators cadastram e publicam versões aprovadas.
+Aplicação privada para criar, aprovar e publicar textos no perfil pessoal conectado do LinkedIn. A interface é em português e funciona em telas pequenas. Somente o owner conecta o LinkedIn; operators cadastram e publicam versões aprovadas.
 
 ## Requisitos
 
@@ -22,6 +22,8 @@ Copy-Item .env.example .env
 Configure uma URL PostgreSQL local ou Neon, credenciais privadas do owner e operator, segredo de sessão e chave de criptografia dos tokens. Mantenha a chave de criptografia estável e separada da URL do banco. Se ela for perdida, tokens já salvos não poderão ser descriptografados.
 
 Variáveis: `DATABASE_URL` é a conexão PostgreSQL; `SESSION_SECRET` assina sessões; `TOKEN_ENCRYPTION_KEY` criptografa tokens; `OWNER_USERNAME` e `OWNER_PASSWORD` identificam o owner; `OPERATOR_USERNAME` e `OPERATOR_PASSWORD` identificam o operator; `COOKIE_SECURE` exige HTTPS; `LINKEDIN_PROVIDER` escolhe `mock` ou `linkedin`; `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` e `LINKEDIN_REDIRECT_URI` configuram OAuth real. Nunca compartilhe valores reais ou inclua-os em logs.
+
+`OPERATOR_CAN_APPROVE=false` é o padrão. Com `OPERATOR_CAN_APPROVE=true`, o operador pode confirmar que recebeu aprovação externa, inclusive via ChatGPT, e registrá-la para a versão exibida. A aplicação não acessa a conversa nem verifica essa autorização pela API: confia na declaração do operador e identifica sua origem no histórico. Uma edição invalida a aprovação; uma mudança de perfil conectado impede a publicação até nova aprovação. O owner continua responsável pela conexão OAuth.
 
 Gere os segredos com `python -c "import secrets; print(secrets.token_urlsafe(48))"` e `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Em desenvolvimento local sem HTTPS, ajuste `COOKIE_SECURE=false`; em produção, mantenha `true` e use HTTPS. `LINKEDIN_PROVIDER=mock` é o padrão; use `linkedin` somente após configurar a aplicação LinkedIn e suas credenciais. `LINKEDIN_REDIRECT_URI` deve corresponder exatamente à URL registrada no portal.
 
