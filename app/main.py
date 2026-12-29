@@ -158,7 +158,7 @@ def create_app(engine=None, provider=None):
             if is_operator and str(data.get("version", "")) != str(draft.version):
                 raise HTTPException(409, "A versão do rascunho mudou; confira a prévia")
             draft.status, draft.approved_text, draft.approved_version, draft.approved_subject = "APPROVED", draft.text, draft.version, connection.subject
-            action = f"Aprovação externa registrada pelo operador para a versão {draft.version}; não verificada pela API" if is_operator else "Conteúdo aprovado pelo owner"
+            action = f"Aprovação externa v{version} registrada pelo operador" if is_operator else "Conteúdo aprovado pelo owner"
             db.add(Event(draft_id=draft_id, action=action))
         return redirect(f"/drafts/{draft_id}")
 
