@@ -32,6 +32,7 @@ def create_app(engine=None, provider=None):
         provider = MockProvider() if mode == "mock" else LinkedInProvider(os.environ["LINKEDIN_CLIENT_ID"], os.environ["LINKEDIN_CLIENT_SECRET"], os.environ["LINKEDIN_REDIRECT_URI"])
     app.state.provider = provider
     app.state.session_factory = factory
+    operator_can_approve = os.getenv("OPERATOR_CAN_APPROVE", "false").lower() == "true"
 
     def csrf(request):
         return request.session.setdefault("csrf", secrets.token_urlsafe(32))
@@ -118,7 +119,7 @@ def create_app(engine=None, provider=None):
         with factory() as db:
             draft = draft_or_404(db, draft_id)
             events = db.scalars(select(Event).where(Event.draft_id == draft_id).order_by(Event.id.desc())).all()
-            return view(request, "draft.html", draft=draft, events=events, idempotency_key=secrets.token_urlsafe(32))
+            return view(request, "draft.html", draft=draft, events=events, idempotency_key=secrets.token_urlsafe(32), operator_can_approve=operator_can_approve)
 
     @app.post("/drafts/{draft_id}/edit")
     async def edit(request: Request, draft_id: int):
@@ -140,8 +141,13 @@ def create_app(engine=None, provider=None):
 
     @app.post("/drafts/{draft_id}/approve")
     async def approve(request: Request, draft_id: int):
-        role(request, "owner")
-        await form(request)
+        role(request, "owner", "operator")
+        is_operator = request.session["role"] == "operator"
+        if is_operator and not operator_can_approve:
+            raise HTTPException(403, "Acesso negado")
+        data = await form(request)
+        if is_operator and data.get("external_confirmation") != "yes":
+            raise HTTPException(400, "Confirme a aprovação externa")
         with factory.begin() as db:
             draft = db.scalar(select(Draft).where(Draft.id == draft_id).with_for_update())
             connection = db.get(Connection, 1)
@@ -149,8 +155,11 @@ def create_app(engine=None, provider=None):
                 raise HTTPException(404)
             if not connection or draft.status != "DRAFT":
                 raise HTTPException(409, "Conecte o LinkedIn e selecione um rascunho")
+            if is_operator and str(data.get("version", "")) != str(draft.version):
+                raise HTTPException(409, "A versão do rascunho mudou; confira a prévia")
             draft.status, draft.approved_text, draft.approved_version, draft.approved_subject = "APPROVED", draft.text, draft.version, connection.subject
-            db.add(Event(draft_id=draft_id, action="Conteúdo aprovado"))
+            action = f"Aprovação externa registrada pelo operador para a versão {draft.version}; não verificada pela API" if is_operator else "Conteúdo aprovado pelo owner"
+            db.add(Event(draft_id=draft_id, action=action))
         return redirect(f"/drafts/{draft_id}")
 
     @app.get("/auth/linkedin")

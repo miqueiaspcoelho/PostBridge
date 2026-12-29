@@ -83,6 +83,7 @@ def test_private_auth_roles_and_csrf(app_client):
     assert login(client, "operator").status_code == 303
     assert client.get("/auth/linkedin").status_code == 403
     draft_id = create(client)
+    assert "Registrar aprovação externa" not in client.get(f"/drafts/{draft_id}").text
     assert submit(client, f"/drafts/{draft_id}/approve").status_code == 403
     assert login(client, "owner").status_code == 303
     assert submit(client, "/drafts", text="sem autorização").status_code == 403
@@ -147,3 +148,43 @@ def test_expired_token_cannot_publish(app_client):
     with app.state.session_factory() as db:
         assert db.get(Draft, draft_id).status == "APPROVED"
         assert db.get(Attempt, "expired") is None
+
+
+def test_operator_external_approval(app_client, monkeypatch):
+    original, _ = app_client
+    monkeypatch.setenv("OPERATOR_CAN_APPROVE", "true")
+    from app.main import create_app
+
+    app = create_app(engine=original.state.session_factory.kw["bind"], provider=MockProvider())
+    with TestClient(app) as client:
+        assert login(client, "operator").status_code == 303
+        draft_id = create(client)
+        assert client.get("/auth/linkedin").status_code == 403
+        assert submit(client, f"/drafts/{draft_id}/approve", version="1", external_confirmation="yes").status_code == 409
+        assert login(client, "owner").status_code == 303
+        connect(client)
+        assert login(client, "operator").status_code == 303
+        assert "Registrar aprovação externa" in client.get(f"/drafts/{draft_id}").text
+        assert client.post(f"/drafts/{draft_id}/approve", data={"version": "1", "external_confirmation": "yes"}).status_code == 403
+        assert submit(client, f"/drafts/{draft_id}/approve", version="1").status_code == 400
+        assert submit(client, f"/drafts/{draft_id}/edit", text="Versão atual").status_code == 303
+        assert submit(client, f"/drafts/{draft_id}/approve", version="1", external_confirmation="yes").status_code == 409
+        assert submit(client, f"/drafts/{draft_id}/approve", version="2", external_confirmation="yes").status_code == 303
+        with app.state.session_factory() as db:
+            draft = db.get(Draft, draft_id)
+            assert (draft.approved_version, draft.approved_text, draft.approved_subject) == (2, "Versão atual", db.get(Connection, 1).subject)
+            assert "não verificada pela API" in db.query(Event).filter(Event.draft_id == draft_id).order_by(Event.id.desc()).first().action
+        assert submit(client, f"/drafts/{draft_id}/approve", version="2", external_confirmation="yes").status_code == 409
+        with app.state.session_factory.begin() as db:
+            db.get(Connection, 1).subject = "outro-perfil"
+        assert submit(client, f"/drafts/{draft_id}/publish", idempotency_key="wrong-profile").status_code == 409
+        with app.state.session_factory.begin() as db:
+            db.get(Connection, 1).subject = db.get(Draft, draft_id).approved_subject
+        assert submit(client, f"/drafts/{draft_id}/edit", text="Nova versão").status_code == 303
+        assert submit(client, f"/drafts/{draft_id}/publish", idempotency_key="edited").status_code == 409
+        assert submit(client, f"/drafts/{draft_id}/approve", version="3", external_confirmation="yes").status_code == 303
+        assert submit(client, f"/drafts/{draft_id}/publish", idempotency_key="external").status_code == 303
+        assert submit(client, f"/drafts/{draft_id}/publish", idempotency_key="external").status_code == 303
+        with app.state.session_factory() as db:
+            assert db.get(Draft, draft_id).status == "PUBLISHED"
+            assert db.query(Attempt).count() == 1
